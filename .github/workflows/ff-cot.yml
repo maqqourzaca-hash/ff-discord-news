@@ -2,16 +2,22 @@ name: Informe COT semanal a Discord
 
 on:
   schedule:
-    # Sábado a las 08:00 hora de España (horario de verano, UTC+2) = 06:00 UTC.
-    # En horario de invierno cambia a "0 7 * * 6" para que sigan siendo las 08:00.
-    # La CFTC publica el COT los viernes a las 15:30 hora de Nueva York, así que
-    # el sábado por la mañana hay margen de sobra para que el dato ya esté disponible.
-    - cron: "0 6 * * 6"
+    # Sábado a las 08:00 hora de España (invierno UTC+1 = 07:00 UTC).
+    # En horario de verano (UTC+2), cambia a "0 6 * * 6".
+    - cron: "0 7 * * 6"
   workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ff-cot-discord
+  cancel-in-progress: false
 
 jobs:
   informe-cot:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Clonar repositorio
         uses: actions/checkout@v4
@@ -20,6 +26,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
 
       - name: Instalar dependencias
         run: pip install -r requirements.txt
@@ -27,4 +34,15 @@ jobs:
       - name: Ejecutar script
         env:
           DISCORD_WEBHOOK_URL_COT: ${{ secrets.DISCORD_WEBHOOK_URL_COT }}
+          COT_STATE_FILE: cot_last_date.txt
         run: python ff_cot_discord.py
+
+      - name: Guardar fecha del último informe COT
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git add cot_last_date.txt
+          if ! git diff --staged --quiet; then
+            git commit -m "Actualizar estado COT [skip ci]"
+            git push origin HEAD:main
+          fi
